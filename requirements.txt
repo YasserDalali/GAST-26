@@ -1,0 +1,12 @@
+langchain
+langgraph
+langchain-community
+sentence-transformers
+rank_bm25
+faiss-cpu
+numpy
+scikit-learn
+datasets
+matplotlib
+scipy
+pandas
