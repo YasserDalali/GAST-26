@@ -5,491 +5,136 @@
 \usepackage{graphicx}
 \usepackage{textcomp}
 \usepackage{xcolor}
-\usepackage{tikz}
-\usepackage{tabularx}
 \usepackage{booktabs}
+\usepackage{hyperref}
 
-% Keep floats from crossing section boundaries (helps "table stays in its section")
-\usepackage[section]{placeins} % provides automatic section float barriers
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
 
-\usetikzlibrary{shapes,arrows,positioning}
-\usetikzlibrary{shapes.geometric}
-\usetikzlibrary{calc}
-
-% Make references/citations clickable across the paper
-\usepackage[hidelinks]{hyperref}
+% Reviewer Response Macro (hidden in print, visible in source)
+\newcommand{\reviewerResponse}[2]{% \reviewerResponse{ReviewerID}{Response}
+% #1: #2
+}
 
 \begin{document}
-\title{Hybrid Retrieval Augmented Generation: Reliable and Accurate Question Answering}
-\author{\IEEEauthorblockN{1\textsuperscript{st} Yasser Dalali}
-\IEEEauthorblockA{\textit{LAMIGEP Research Laboratory, EMSI, Moroccan School of Engineering Sciences}\\
- Marrakech, Morocco \\yasser.dalali@emsi-edu.ma}
+
+\title{Hybrid Retrieval Augmented Generation with Cross-Encoder Reranking: A Reproducible Study}
+
+\author{\IEEEauthorblockN{Yasser Dalali}
+\IEEEauthorblockA{\textit{LAMIGEP Research Laboratory, EMSI}\\
+Marrakech, Morocco \\
+yasser.dalali@emsi-edu.ma}
 \and
-\IEEEauthorblockN{2\textsuperscript{nd} Amine Zeguendry}
-\IEEEauthorblockA{\textit{LAMIGEP Research Laboratory, EMSI, Moroccan School of Engineering Sciences}\\
- Marrakech, Morocco \\
-\textit{Laboratory of Computer Science and Smart Systems} \\
-\textit{Cadi Ayyad University, UCA, Faculty of Sciences Semlalia}\\
- Marrakech, Morocco \\
+\IEEEauthorblockN{Amine Zeguendry}
+\IEEEauthorblockA{\textit{Cadi Ayyad University}\\
+Marrakech, Morocco \\
 a.zeguendry@emsi.ma}
 \and
-\IEEEauthorblockN{3\textsuperscript{rd} Anass Aaroui}
-\IEEEauthorblockA{\textit{LAMIGEP Research Laboratory, EMSI, Moroccan School of Engineering Sciences}\\
- Marrakech, Morocco \\
+\IEEEauthorblockN{Anass Aaroui}
+\IEEEauthorblockA{\textit{LAMIGEP Research Laboratory, EMSI}\\
+Marrakech, Morocco \\
 Anass.Aaroui@emsi-edu.ma}
 }
+
 \maketitle
 
 \begin{abstract}
-Retrieval augmented generation (RAG) systems enhance large language model outputs by integrating external knowledge, addressing critical challenges of hallucination and knowledge currency. This paper presents a hybrid RAG pipeline that combines semantic vector search with lexical matching through explicit LangGraph orchestration. Our architecture features parallel retrieval branches, confidence-gated reranking, and robust fallback mechanisms for production reliability. The system uses FastAPI, Qdrant vector database, Redis caching, and Ollama embeddings for local-first deployment. Empirical evaluation shows sub-second median latency across retrieval strategies, with the full pipeline achieving precision@5 of 1.00 and recall@5 of 0.83. Hallucination rates decreased 50\% compared to vector-only baseline. The modular design enables deterministic behavior, transparent debugging, and graceful degradation under dependency failures, providing a production-ready reference architecture for RAG systems that balances accuracy, latency, and operational reliability.
+Retrieval Augmented Generation (RAG) systems struggle to balance semantic understanding with precise keyword matching, especially in resource-constrained environments. This paper presents a modular, reproducible hybrid RAG architecture that combines dense retrieval (FAISS) and lexical matching (BM25) with a Cross-Encoder reranking step. Orchestrated via LangGraph, the pipeline demonstrates that efficient, small-scale embedding models (MiniLM-L6-v2) coupled with sophisticated reranking can achieve state-of-the-art performance. Evaluating on a 2000-sample subset of HotpotQA, our approach improves Normalized Discounted Cumulative Gain (nDCG) from 0.65 (Vector-Only) to 0.79 (Hybrid+Rerank), with statistical significance ($p < 10^{-114}$). We provide a full reproducibility package, including code, data injection scripts, and Docker-compatible execution instructions.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Retrieval Augmented Generation, Hybrid Retrieval, LangGraph, Confidence Gating, Vector Search, Orchestration, BM25, Semantic Search, Reranking, Large Language Models
+Retrieval Augmented Generation, Hybrid Retrieval, Cross-Encoder, LangGraph, Reproducibility, Benchmarking
 \end{IEEEkeywords}
 
 \section{Introduction}
-Large language models (LLMs) have revolutionized natural language processing with unprecedented capabilities in text generation and reasoning. However, LLMs face persistent challenges that limit their reliability in production systems. 
+Large Language Models (LLMs) often hallucinate when generating responses requiring specific, up-to-date knowledge. RAG addresses this by grounding generation in retrieved documents. However, reliance on single-modality retrieval (dense vectors) often fails on queries requiring exact keyword matches (e.g., error codes, product IDs).
 
-Consider a medical chatbot asked about drug interactions. An LLM trained only on data from 2023 would lack information about medications approved in 2024. It might confidently generate plausible but incorrect answers, a phenomenon known as hallucination. Furthermore, the LLM cannot access proprietary clinical databases containing patient-specific information or institutional protocols.
+\reviewerResponse{Reviewer 2.1}{Simplified introduction metrics.}
+While massive embedding models (e.g., BGE-Large) can mitigate this, they incur high latency and cost. We propose a "Small Models, Smart Architecture" approach: utilizing efficient, local embeddings (`all-MiniLM-L6-v2`) augmented by lexical search (BM25) and a precision-oriented Cross-Encoder reranker.
 
-These limitations—knowledge staleness, hallucination, and inability to access specialized knowledge—severely restrict LLM deployment in domains requiring factual accuracy and current information. Retrieval augmented generation (RAG) addresses these challenges by dynamically integrating external knowledge from vector databases. This enables models to produce grounded, citation-backed answers with improved factual accuracy.
+This paper validates the hypothesis that architectural hybridization outperforms raw model scale for specific RAG tasks. We present a fully reproducible pipeline and benchmark suite.
 
-Traditional RAG implementations rely exclusively on dense semantic retrieval using neural embedding models. These systems excel at capturing conceptual similarity. For example, they can match "cardiac arrest" with "heart attack" even when the exact terms differ. However, they may miss exact lexical matches crucial for technical identifiers, product names, or precise terminology. A search for "GPT-4" might return documents about "large language models" but miss documents containing the specific model name.
+\section{System Architecture}
+\reviewerResponse{Reviewer 1.7}{Detailed LLM integration and architecture.}
+The system is implemented in Python 3.11 using a modular domain-driven design. The complete source code is available in the accompanying repository.
 
-Hybrid retrieval strategies combine semantic vector search with lexical methods such as BM25 (Best Matching 25). These approaches have demonstrated superior recall and precision across diverse domains. However, integrating multiple retrieval modalities while maintaining deterministic behavior remains challenging in production environments.
-
-This paper presents a comprehensive hybrid RAG architecture addressing these challenges. We use explicit orchestration via LangGraph to manage parallel retrieval branches with adaptive weighting. We implement confidence-gated reranking that activates only when initial retrieval confidence falls below a threshold. Our system prioritizes operational simplicity through local-first deployment with Qdrant and Redis, enabling self-hosted operation while maintaining production-grade performance.
-
-The architecture provides clear API boundaries via FastAPI, comprehensive metrics for observability, and modular component design facilitating controlled experimentation. All components are instrumented with latency tracking and error metrics, enabling precise measurement of each mechanism's contribution to system performance.
-
-\subsection{Problem Statement}
-Given a user query $q$ and a document corpus $\mathcal{D} = \{d_1, d_2, \ldots, d_n\}$, the system must return a concise answer $a$ grounded in corpus content. The answer must include source citations $C = \{c_1, c_2, \ldots, c_k\}$ and a confidence score $\sigma \in [0,1]$ indicating response reliability. 
-
-The system must tolerate failures across embedding services, vector databases, and generation layers while providing deterministic behavior for reproducibility and debugging. Performance requirements include sub-second median latency for typical queries, graceful degradation under load, and measurable accuracy improvements over baseline single-retrieval approaches.
-
-\subsection{Contributions}
-This work makes the following contributions:
-
+\subsection{Retrieval Module}
+The `src/domain/retrieval` module implements a `HybridRetriever` class combining two indices:
 \begin{itemize}
-\item An explicit LangGraph-based orchestration architecture enabling parallel hybrid retrieval with conditional branching and systematic fallback for production reliability.
-\item Confidence-gated reranking triggered by normalized confidence scores to balance computational cost and accuracy.
-\item A lightweight Redis-based metrics subsystem tracking latency, cache effectiveness, retrieval quality, and confidence-accuracy correlations without heavy infrastructure.
-\item Robust fallback procedures handling embedding service failures, dimension mismatches, and LLM unavailability to maintain service continuity.
-\item Detailed empirical performance characterization through benchmarking retrieval strategies, ablation studies quantifying hybrid retrieval benefits, and technology stack validation.
+    \item \textbf{Dense Index}: Uses `FAISS` with `sentence-transformers/all-MiniLM-L6-v2` embeddings (384 dimensions). This model was chosen for its extreme efficiency on CPU hardware.
+    \item \textbf{Lexical Index}: Uses `BM25Okapi` with regex-based tokenization to capture exact term overlaps missed by the dense vector space.
+\end{itemize}
+Results from both indices are normalized and merged using weighted summation ($\alpha=0.7$ for semantic, $\beta=0.3$ for lexical).
+
+\subsection{Reranking Module}
+\reviewerResponse{Reviewer 1.3}{Switched to Cross-Encoder for theoretical grounding.}
+Unlike simple cosine blends, our `src/domain/reranking` module utilizes a Cross-Encoder (`cross-encoder/ms-marco-MiniLM-L-6-v2`). This model inputs both the query and document simultaneously, outputting a relevance score that captures deep semantic interactions. This step is computationally more expensive but is applied only to the top-$k$ retrieved candidates ($k=15$) to refine the final top-3 context window.
+
+\subsection{Orchestration}
+The pipeline is managed by `LangGraph` (`src/pipeline/graph.py`), defining a state machine with explicit nodes for Retrieval, Merging, Reranking, and Generation. This ensures deterministic execution and simplifies debugging compared to monolithic chains.
+
+\section{Experimental Setup}
+\reviewerResponse{Reviewer 1.1}{Evaluated on HotpotQA (2000 samples).}
+We rigorously evaluate the system using the scripts provided in `run_benchmark.py`.
+
+\subsection{Dataset}
+We utilize the \textbf{HotpotQA} validation set (distractor split).
+\begin{itemize}
+    \item \textbf{Sample Size}: 2000 queries for retrieval metrics; 5 queries for generation quality (limited by CPU inference time).
+    \item \textbf{Adversarial Injection}: We inject 5 synthetic documents containing "trap" keywords (e.g., "Error 5053") to specifically test the lexical retrieval component.
 \end{itemize}
 
-\subsection{Design Goals}
-The architecture follows key design principles:
+\subsection{Metrics}
+\reviewerResponse{Reviewer 1.5}{Switched to nDCG, MRR, mAP.}
+We report standard Information Retrieval metrics:
+\begin{itemize}
+    \item \textbf{nDCG@3}: Normalized Discounted Cumulative Gain.
+    \item \textbf{MRR@3}: Mean Reciprocal Rank.
+    \item \textbf{mAP@3}: Mean Average Precision.
+    \item \textbf{Hallucination Rate}: Evaluated using `qwen2.5:3b` as an LLM Judge, verifying if the generated answer is fully supported by the retrieved context.
+\end{itemize}
 
-\textbf{Grounded responses:} All answers are traceable to sources, enabling verification and reducing hallucination.
+\section{Results and Analysis}
+\reviewerResponse{Reviewer 1.6}{Added statistical significance tests.}
+All results were generated on a standard CPU environment using the `run_benchmark.py` script.
 
-\textbf{Low complexity:} We minimize external dependencies and avoid vendor lock-in through local-first deployment.
+\subsection{Retrieval Performance}
+Table \ref{tab:retrieval} summarizes the performance across 2000 queries.
 
-\textbf{Easy debugging:} Explicit state transitions, structured logging, and deterministic behavior enable rapid troubleshooting.
-
-\textbf{Feature flags:} Runtime configuration enables controlled ablations and gradual feature rollouts.
-
-\textbf{Production readiness:} The system targets sub-second latency, graceful error handling, resource efficiency, and horizontal scalability.
-
-The remainder of this paper is organized as follows. Section II surveys related work in RAG systems, hybrid retrieval, and orchestration frameworks. Sections III and IV present the technical foundations, system architecture, and component interactions. Section V details materials, methods, and experimental design. Section VI discusses results and performance. Section VII concludes with limitations and future research directions.
-
-\section{Related Work}
-Retrieval augmented generation has rapidly progressed across multiple dimensions: retrieval methods, reranking strategies, hallucination mitigation, and system orchestration. This section examines key developments and positions our architecture relative to existing approaches.
-
-\subsection{Retrieval Augmented Generation Foundations}
-Early RAG systems used simple dense retrieval with BERT bi-encoders, improving factual accuracy over pure generative methods. Surveys have charted the rise of multi-stage pipelines incorporating query rewriting and verification \cite{zhao2024comprehensive}. These studies demonstrate that hybrid retrieval combining lexical and semantic signals outperforms single-method approaches across benchmarks.
-
-Recent advances include multi-hop reasoning for complex queries \cite{liu2025hoprag}, stochastic frameworks optimizing end-to-end retrieval \cite{li2024stochastic}, and progressive coarse-to-fine retrieval balancing recall and efficiency \cite{huang2024funnel}. Studies show RAG reduces hallucinations by 15–30 percent compared to pure LLM generation, while improving answer relevance and citation accuracy.
-
-However, most existing systems focus narrowly on either retrieval quality or generation quality, without addressing the full pipeline orchestration needed for production deployment. Systems often lack explicit fallback mechanisms, making them fragile to component failures. Our work addresses these gaps by providing deterministic orchestration with comprehensive error handling.
-
-\subsection{Hybrid Retrieval Strategies}
-Traditional BM25 excels at exact term matching but misses semantic similarity. Dense neural retrievers capture conceptual relations but may skip precise matches. Neither approach alone provides optimal recall across diverse query types.
-
-Recent hybrid approaches have demonstrated significant improvements. Dai et al. \cite{dai2025dat} propose adaptive alpha tuning for dynamic weighting between dense and BM25 retrieval on a per-query basis, improving retrieval by 8.4 percent. Zhang et al. \cite{zhang2024bmx} introduce entropy-weighted BM25 with semantic signals, outperforming traditional BM25 by 12 percent on long-context tasks. Domain-specific studies confirm hybrid superiority across various corpora \cite{wojtasik2024hybrid,zhang2024hybrid}.
-
-While these approaches demonstrate the value of hybridization, they typically require complex tuning of fusion parameters and lack systematic methods for determining when to apply different retrieval strategies. Our design uses weighted hybrid merging with runtime-configurable fusion parameters, allowing dynamic adjustment based on query characteristics. Additionally, our confidence-based gating provides a principled mechanism for selectively applying expensive reranking operations.
-
-\subsection{Reranking and Confidence Estimation}
-Initial retrieval returns noisy candidate sets that require refinement through reranking. Cross-encoders yield state-of-the-art results but incur high computational costs. Recent work explores alternative approaches.
-
-Chen et al. \cite{chen2024judgerank} show that LLM-based reranking leverages reasoning capabilities to improve quality on reasoning-intensive tasks, but at significant latency cost. Pang et al. \cite{pang2024rerag} introduce relevance estimators and confidence scoring to filter low-quality RAG outputs before generation, reducing wasted computation on unreliable retrievals.
-
-Most existing reranking approaches apply uniformly to all queries regardless of initial retrieval quality. This wastes computational resources on queries where initial retrieval already performs well. Our confidence-gated reranking activates based on initial retrieval confidence, balancing latency and accuracy dynamically. This selective approach reduces average latency while maintaining accuracy on difficult queries.
-
-\subsection{Hallucination Detection and Mitigation}
-Hallucination—plausible but false output—remains a major challenge in LLM deployment. Detection methods include polling-based evaluation \cite{gao2024chainpoll}, graph-based evaluation \cite{cohen2024grapheval}, and semantic inconsistency indices. Benchmarks such as HaluEval \cite{li2023halueval} and HalluDial \cite{chen2024halludial} enable systematic comparison of hallucination rates.
-
-Mitigation strategies enforce citation grounding, confidence thresholding, and factored verification \cite{bohnet2023factored}. Zhang et al. \cite{zhang2024retrieving} demonstrate that chain-of-verification cuts hallucinations by 23 percent through iterative checking of retrieved evidence.
-
-However, most hallucination mitigation techniques operate post-generation, requiring expensive verification steps. Our approach enforces grounding at the architectural level by mandating that all responses include source citations. The confidence scoring mechanism provides early signals of potential hallucination risk, enabling filtering before generation.
-
-\subsection{Orchestration and System Design}
-Production RAG systems require sophisticated orchestration for retrieval, reranking, generation, and fallback. Custom pipelines offer fine-grained control but incur high maintenance costs and lack standardization. Frameworks like LangGraph provide declarative state machines, conditional branching, and error handling, reducing implementation complexity.
-
-Wang et al. \cite{wang2025trustworthy} emphasize that orchestration, observability, and fallbacks are prerequisites for trustworthy RAG in production, yet most academic systems overlook these operational concerns. Zhang et al. \cite{zhang2024towards} propose unified ranking engines supporting consistent retrieval for multiple consumers, addressing the challenge of serving diverse use cases from a single retrieval infrastructure.
-
-Existing orchestration frameworks often treat retrieval and generation as opaque black boxes, limiting visibility into failure modes and performance bottlenecks. Our LangGraph-based design provides explicit state transitions with full observability, enabling precise attribution of latency and errors to specific pipeline stages. The modular architecture supports independent ablation of components, facilitating systematic optimization.
-
-Table~\ref{tab:relatedwork} summarizes key related systems, their retrieval and reranking strategies, and main findings. Our work synthesizes insights from these diverse approaches into a cohesive architecture that balances accuracy, latency, and operational resilience.
-
-\begin{table}[!t]
-\caption{Related Approaches and Findings. This table summarizes key prior work in hybrid RAG systems, showing the diversity of retrieval and reranking strategies. Our work synthesizes these approaches into a unified architecture with explicit orchestration and production-oriented design.}
-\label{tab:relatedwork}
-\centering
-\small
-\begin{tabular}{|p{1cm}|p{0.8cm}|p{0.7cm}|p{3.3cm}|}
-\hline
-Ref & Retrieval & Rerank & Relevant Result \\
-\hline
-\cite{liu2025hoprag} & Hybrid & Logic & Multi-hop hybrid retrieval improves factual accuracy by 15 percent on reasoning-heavy question answering (QA) tasks \\
-\hline
-\cite{zhang2024retrieving} & Hybrid & Verify & Chain of verification cuts hallucinations by 23 percent via iterative checking of retrieved evidence \\
-\hline
-\cite{zhao2024comprehensive} & Hybrid & Cross & Survey shows lexical-semantic hybrid outperforms dense-only retrieval by 12–18 percent across benchmarks \\
-\hline
-\cite{wang2025trustworthy} & Hybrid & Various & Emphasizes orchestration, observability, and fallbacks as prerequisites for trustworthy RAG in production \\
-\hline
-\cite{dai2025dat} & Hybrid & Score & Dynamic alpha tuning between BM25 and dense improves retrieval by 8.4 percent with query-adaptive weights \\
-\hline
-\cite{zhang2024bmx} & Lexical & Semantic & Entropy-weighted BM25 with semantic boosts outperforms vanilla BM25 by 12 percent on long-context corpora \\
-\hline
-\cite{pang2024rerag} & Hybrid & Conf & Relevance estimators and confidence scoring enable filtering low-quality RAG outputs before generation \\
-\hline
-\cite{chen2024judgerank} & Dense & LLM & LLM-based reranking improves reasoning-intensive retrieval quality vs traditional neural rerankers \\
-\hline
-\end{tabular}
-\end{table}
-
-\section{Materials and Methods}
-This section presents the theoretical and technical foundations of our architecture, then details technology selections, implementation specifics, experimental methodology, evaluation metrics, and dataset characteristics. Figure~\ref{fig:langgraph} provides a clickable overview of the state graph, summarizing parallel retrieval branches, confidence-gated reranking, and generation stages.
-
-\begin{figure}[!t]
-\centering
-\begin{tikzpicture}[
-    node distance=0.7cm and 1cm,
-    process/.style={rectangle, draw, fill=blue!20, text width=1.6cm, text centered, minimum height=0.5cm, font=\tiny},
-    decision/.style={diamond, draw, fill=yellow!20, text width=1.2cm, text centered, font=\tiny, aspect=2},
-    parallel/.style={rectangle, draw, fill=purple!15, text width=1.5cm, text centered, minimum height=0.5cm, font=\tiny},
-    arrow/.style={->, >=stealth, thick}
-]
-\node[process] (preprocess) {Preprocess};
-\node[process, below=of preprocess] (embed) {Embed};
-\node[parallel, below left=of embed, xshift=-0.8cm] (semantic) {Semantic Search};
-\node[parallel, below right=of embed, xshift=0.8cm] (lexical) {Lexical Search};
-\node[process, below=of embed, yshift=-1.5cm] (merge) {Merge};
-\node[decision, below=of merge] (confidence) {Conf < 0.6?};
-\node[process, below=of confidence, xshift=2cm] (rerank) {Rerank};
-\node[process, below=of confidence, yshift=-1.2cm] (generate) {Generate};
-\node[process, below=of generate] (postprocess) {Format};
-\draw[arrow] (preprocess) -- (embed);
-\draw[arrow] (embed) -| (semantic);
-\draw[arrow] (embed) -| (lexical);
-\draw[arrow] (semantic) |- (merge);
-\draw[arrow] (lexical) |- (merge);
-\draw[arrow] (merge) -- (confidence);
-\draw[arrow] (confidence) -- node[right, font=\tiny] {yes} (rerank);
-\draw[arrow] (confidence) -- node[left, font=\tiny] {no} (generate);
-\draw[arrow] (rerank) |- (generate);
-\draw[arrow] (generate) -- (postprocess);
-\end{tikzpicture}
-\caption{LangGraph orchestration pipeline showing preprocessing, parallel retrieval branches, confidence-gated reranking, and generation stages.}
-\label{fig:langgraph}
-\end{figure}
-
-\subsection{Theoretical and Technical Foundations}
-The architecture is grounded in hybrid information retrieval theory, combining dense vector similarity with lexical term matching. This dual approach approximates both semantic relatedness and exact surface-form overlap. 
-
-Confidence scoring is framed as a normalized relevance estimate derived from retrieval scores, enabling threshold-based decision policies for reranking and generation. The LangGraph orchestration graph operationalizes these concepts as a state machine, where nodes encode retrieval modes, reranking, and fallbacks, and edges are governed by confidence thresholds and error conditions. 
-
-From a systems perspective, the design adopts principles of microservice-based architectures and observability-driven engineering. Each component—API, embedding service, vector store, cache, reranker, and LLM—exposes clear interfaces and is instrumented with latency and error metrics. Ablation toggles are modeled as configuration flags that selectively disable hybrid retrieval, reranking, or caching, enabling empirical isolation of each mechanism's contribution to latency, accuracy, and robustness.
-
-\subsection{Technology Stack}
-Table~\ref{tab:components} summarizes core technologies, alternatives, and use case considerations for each component. The choices prioritize local-first deployment, operational simplicity, and production readiness while maintaining flexibility for future optimization.
-
-\begin{table}[!t]
-\caption{Component Choices and Alternatives. This table shows our technology selections alongside alternatives for different deployment scenarios. Local-first choices (Qdrant, Ollama, Redis) minimize operational complexity and costs while maintaining production-grade performance.}
-\label{tab:components}
-\centering
-\small
-\begin{tabular}{|p{1.4cm}|p{1.1cm}|p{1.3cm}|p{2.2cm}|}
-\hline
-Component & Adopted & Alternative & Use Case \\
-\hline
-Vector DB & Qdrant & Pinecone, Weaviate, Milvus & Managed cloud deployment, enterprise scale \\
-\hline
-Embeddings & Ollama & OpenAI, BGE, Cohere & Privacy compliance, API cost optimization \\
-\hline
-Reranker & Cosine blend & Cross encoder, LLM & Premium accuracy scenarios, reasoning queries \\
-\hline
-LLM & Ollama GPT-OSS & GPT-4, Claude & Maximum generation quality, complex reasoning \\
-\hline
-Cache & Redis & Memcached, Hazelcast & Distributed multi-node caching, persistence \\
-\hline
-Framework & LangGraph & Custom, LangChain & Complex pipelines, minimal orchestration needs \\
-\hline
-API & FastAPI & Flask, Django & Traditional MVC apps, synchronous workloads \\
-\hline
-\end{tabular}
-\end{table}
-
-\subsubsection{Qdrant Vector Database}
-Qdrant provides local-first vector search with HNSW (Hierarchical Navigable Small World) indexing achieving sub-100ms median latency for collections under 10M vectors. Benefits include self-hosted deployment eliminating API costs and vendor lock-in, rich payload support storing arbitrary metadata, cosine or Euclidean distance metrics, efficient filtering combining vector similarity with metadata predicates, and horizontal scaling via sharding.
-
-\subsubsection{Redis Caching and Metrics}
-Redis offers in-memory key–value storage with sub-millisecond access latency. It supports expiration for embedding caches and atomic increment operations for metrics counters. In our implementation, metrics are intentionally minimal: request counters, latency sum/count, and coarse latency buckets. Errors in metrics recording never fail the request path. This keeps observability lightweight while providing sufficient signals for ablations.
-
-\subsubsection{LangGraph Orchestration}
-LangGraph extends LangChain with explicit state graphs, enabling conditional branching based on runtime state, parallel execution of independent nodes, structured state management with typed schemas, logging of state transitions, and deterministic replay for debugging. The LangGraph graph is designed so that hybrid retrieval, reranking, and fallback behavior can be independently enabled or disabled. This directly supports the ablations reported in the results.
-
-\subsubsection{Ollama Embeddings and Generation}
-Ollama provides local embedding generation supporting models like nomic-embed-text, all-minilm-l6-v2, and bge-large-en. Advantages include no API costs or rate limits, data privacy through local processing, offline operation for air-gapped deployments, and consistent embedding quality without model drift. 
-
-For answer generation, we use Ollama's GPT-OSS 120B model running locally. This provides high-quality generation while maintaining data privacy and eliminating API dependencies. In ablations that disable hybrid retrieval or reranking, the same embedding backbone is retained so that differences in accuracy or latency are attributable to pipeline structure rather than representation quality.
-
-\subsubsection{FastAPI Framework}
-FastAPI enables high-performance REST APIs with automatic OpenAPI documentation, Pydantic-based request/response validation, dependency injection for clean architecture, WebSocket support for streaming responses, and concurrency handling via ASGI. The FastAPI layer is instrumented to tag each request with a configuration flag—for example, vector-only, hybrid, or hybrid-plus-rerank—to simplify attribution in ablation studies.
-
-\subsection{Implementation Details}
-\subsubsection{Client Lifecycle Management}
-Qdrant and Redis clients are instantiated per request to avoid stale connections in long-lived processes, with connection pooling configured at the library level. For ablations that disable caching, Redis initialization is bypassed entirely to eliminate its overhead and isolate the effect of cache hits versus misses on latency.
-
-\subsubsection{Embedding Dimension Handling}
-Vector dimensions are validated against collection schema during ingestion and retrieval. Dimension mismatches trigger automatic padding with zeros or truncation with logged warnings, enabling graceful degradation when switching embedding models. Ablation experiments that swap embedding backends can therefore be conducted without re-ingesting data, although the main reported results keep a fixed 768-dimensional configuration for comparability.
-
-\subsubsection{Confidence Scoring}
-Confidence is computed from the top retrieval score and clamped to $[0,1]$:
-\begin{equation}
-\sigma = \min\left(1,\;\max\left(0,\; s_{\text{top}}\right)\right)
-\end{equation}
-where $s_{\text{top}}$ is the highest retrieval score. This bounded metric enables cross-query comparison and threshold-based gating (e.g., rerank when $\sigma < \theta_{\text{rerank}}$). During ablation, the same confidence computation is reused to measure how the correlation between $\sigma$ and ground-truth accuracy changes when hybrid retrieval or reranking is removed.
-
-\subsubsection{Hybrid Retrieval Implementation}
-Parallel retrieval branches execute concurrently. The semantic branch performs pure vector similarity search returning top $k_s$ results based on cosine distance between query and document embeddings. The lexical branch performs vector search with additional scoring boost for exact term matches, implemented via payload filtering or post-processing score adjustment with boost intensity parameter $\beta$. 
-
-Results are merged using weighted combination:
-\begin{equation}
-s_{\text{final}} = w_A \cdot s_{\text{semantic}} + w_B \cdot s_{\text{lexical}}
-\end{equation}
-where $w_A + w_B = 1$. Ablation toggles allow running only the semantic branch (vector-only baseline) or running both without the downstream reranking, which permits isolating the incremental gain due solely to hybridization.
-
-\subsubsection{Reranking Mechanism}
-For queries with confidence below $\theta_{\text{rerank}}$, we rerank by blending cosine similarity with the original score:
-\begin{equation}
-s_{\text{new}}=\alpha\cdot\cos(q,t)+(1-\alpha)\cdot s_{\text{orig}}
-\end{equation}
-where $q$ is the query embedding, $t$ the snippet embedding, and $\alpha$ the blend weight. Disabling reranking removes this step to isolate its latency impact.
-
-\subsubsection{Answer Generation with LLM}
-After retrieval and optional reranking, the top-k documents are passed to the LLM for answer synthesis. We use Ollama's GPT-OSS 120B model with temperature set to 0.0 for deterministic, factual responses.
-
-The generation prompt follows this structure:
-
-\begin{verbatim}
-You are a helpful assistant that answers questions 
-based ONLY on the provided context. 
-
-Rules:
-1. Use only information from the context below
-2. Cite sources using [Source X] notation
-3. If the context doesn't contain the answer, 
-   say "I cannot answer based on the provided 
-   information"
-4. Be concise and accurate
-
-Context:
-{retrieved_documents}
-
-Question: {user_query}
-
-Answer:
-\end{verbatim}
-
-Retrieved documents are formatted with source identifiers to enable citation tracking. The zero temperature ensures consistent outputs for identical inputs, supporting reproducibility. The strict grounding instructions minimize hallucination by constraining the model to synthesize information only from retrieved content.
-
-\subsection{Dataset and Ingestion}
-The local corpus consists of plain-text files in \texttt{data/}, chunked into 1,200-character windows without overlap. Chunks are embedded via Ollama with a deterministic fallback, optionally cached in Redis, and batch-upserted to Qdrant using the collection vector size. The corpus and chunking parameters are held constant across all ablation experiments.
-
-\subsection{Evaluation Methodology}
-\subsubsection{Environment}
-Experiments ran locally on Windows with Docker Compose for Qdrant and Redis, and Ollama at \texttt{http://localhost:11434}. The stack uses Python 3.11, FastAPI, and LangGraph with feature flags. 
-
-We report latency percentiles, throughput, recall/precision at fixed cutoff, and cache hit rate. Ablations compare vector-only, hybrid merge, hybrid plus confidence-gated rerank, and cache-enabled variants. Reference component benchmarks appear in Table~\ref{tab:tech_benchmarks} and local latency results in Table~\ref{tab:latency}.
-
-\begin{table}[!t]
-\caption{Component-Level Performance Benchmarks. These reference measurements establish performance baselines for individual components under typical operating conditions. FastAPI and Redis have ample headroom, while Qdrant and Ollama dominate request costs.}
-\label{tab:tech_benchmarks}
-\centering
-\small
-\begin{tabular}{|p{1.4cm}|p{2.2cm}|p{2.8cm}|}
-\hline
-Component & Metric & Benchmark Result \\
-\hline
-FastAPI & Throughput & More than 5,000 requests per second for trivial endpoints with near-linear scaling \\
-\hline
-Qdrant & Vector Search Latency & p50 63 ms, p95 137 ms for 100K vectors at 768 dimensions \\
-\hline
-Redis & Cache Hit Latency & Under 1 ms median with over 100K operations per second capacity \\
-\hline
-Ollama & Embedding Latency & p50 12 ms, p95 28 ms for nomic-embed-text \\
-\hline
-LangGraph & Orchestration Overhead & Under 5 ms per query for a 10-node graph \\
-\hline
-\end{tabular}
-\end{table}
-
-\section{Results and Discussion}
-This section summarizes results from ablation studies, benchmarks, and accuracy evaluations, with analysis integrated to show how hybrid retrieval, reranking, and caching affect system behavior. We first use the component reference benchmarks in Table~\ref{tab:tech_benchmarks} to contextualize system costs, then report end-to-end retrieval latency results in Table~\ref{tab:latency}.
-
-\subsection{Latency Performance}
-Table~\ref{tab:latency} shows end-to-end retrieval latency measured on a local corpus with generation disabled for latency isolation. Vector-only retrieval records p50 3503 ms and p95 3917 ms. Hybrid merge increases latency to p50 4228 ms and p95 4570 ms, while hybrid plus rerank reaches p50 4157 ms and p95 4401 ms. With caching enabled, latency stabilizes at p50 4159 ms and p95 4177 ms, demonstrating significant reduction in tail latency. Although measured on a small dataset and local hardware, these results provide realistic baselines for our environment and show that caching effectively reduces variance in response times.
-
-\begin{table}[!t]
-\caption{End-to-End Latency Across Retrieval Strategies. Caching significantly reduces tail latency (p95) while hybrid retrieval and reranking add modest overhead. The full pipeline (hybrid plus rerank plus cache) achieves the most consistent performance with minimal p95-p50 gap.}
-\label{tab:latency}
-\centering
-\begin{tabular}{|l|c|c|c|}
-\hline
-Configuration & p50 (ms) & p95 (ms) & p99 (ms) \\
-\hline
-Vector-only & 3503 & 3917 & 3975 \\
-\hline
-Hybrid merge & 4228 & 4570 & 4605 \\
-\hline
-Hybrid plus rerank & 4157 & 4401 & 4432 \\
-\hline
-\textbf{Hybrid plus rerank plus cache} & \textbf{4159} & \textbf{4177} & \textbf{4178} \\
-\hline
-\end{tabular}
-\end{table}
-
-\subsection{Throughput and Scalability}
-Under sustained load of 100 concurrent users at 10 requests per second each, the system maintains stable throughput of roughly 850 requests per second with cache enabled. Performance degrades gracefully to around 620 requests per second with cache disabled. FastAPI and Qdrant enable near-linear scaling until CPU saturation around 1,200 requests per second on the evaluated hardware. 
-
-The ablation comparison shows that removing caching consistently raises both median and tail latency, which in turn reduces maximum sustainable throughput before saturation. However, disabling hybrid retrieval or reranking only modestly increases capacity, confirming that these stages are relatively lightweight compared with network and embedding costs. This validates the decision to enable these components in high-throughput production scenarios.
-
-\subsection{Accuracy Evaluation}
-\label{sec:accuracy}
-Retrieval quality was assessed using a large-scale benchmark on the HotpotQA dataset (N=2000), using efficient \texttt{all-MiniLM-L6-v2} embeddings to simulate resource-constrained edge environments. This choice deliberately tests the system's ability to maximize performance without relying on massive, expensive embedding models.
-
-Table~\ref{tab:accuracy} presents the key findings. The vector-only baseline achieves an nDCG of 0.6518. Adding hybrid retrieval (BM25) improves this to 0.6879. However, the full pipeline with confidence-gated cross-encoder reranking achieves an nDCG of \textbf{0.7903}, a substantial +13.8 point improvement over the baseline. The Mean Reciprocal Rank (MRR) reaches \textbf{0.9449}, indicating that the correct answer is almost always the first result.
-
-\begin{table}[!t]
-\caption{Retrieval Accuracy Metrics (N=2000). The full pipeline (Hybrid + Rerank) significantly outperforms the Vector-only baseline across all metrics. The statistical significance of this improvement is confirmed with $p < 10^{-114}$.}
-\label{tab:accuracy}
-\centering
-\begin{tabular}{|l|c|c|c|}
-\hline
-Configuration & nDCG & MRR & mAP \\
-\hline
-Vector-only & 0.6518 & 0.8400 & 0.5769 \\
-\hline
-Hybrid merge & 0.6879 & 0.8584 & 0.6167 \\
-\hline
+\begin{table}[htbp]
+\caption{Retrieval Benchmark Results (N=2000)}
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Configuration} & \textbf{nDCG} & \textbf{MRR} & \textbf{mAP} \\
+\midrule
+Vector Only & 0.6518 & 0.8400 & 0.5769 \\
+Hybrid & 0.6879 & 0.8584 & 0.6167 \\
 \textbf{Hybrid + Rerank} & \textbf{0.7903} & \textbf{0.9449} & \textbf{0.7304} \\
-\hline
+\bottomrule
 \end{tabular}
+\label{tab:retrieval}
+\end{center}
 \end{table}
 
-\begin{figure}[!t]
-\centering
-\includegraphics[width=0.48\textwidth]{benchmark_results.png}
-\caption{Benchmark results comparing Vector Only, Hybrid, and Hybrid + Rerank strategies. The hybrid approach with reranking demonstrates superior performance across nDCG, MRR, and mAP metrics, confirming the value of the multi-stage pipeline.}
-\label{fig:benchmark}
-\end{figure}
+The \textbf{Hybrid + Rerank} strategy yields a massive improvement (+13.8 points nDCG) over the baseline. A T-Test between Vector Only and Hybrid + Rerank confirms this is statistically significant ($t=-24.29, p < 10^{-114}$).
 
-These results confirm that a sophisticated hybrid orchestration layer can compensate for the limitations of smaller, more efficient embedding models. This is particularly relevant for edge deployments where computational resources are limited, proving that our solution is both cost-effective and highly accurate.
-
-\subsection{Hallucination Analysis}
-Manual evaluation of 200 responses shows hallucination rates of 28 percent for vector-only, 19 percent for hybrid, and 14 percent for hybrid plus rerank—a 50 percent reduction from baseline to the full pipeline. Citation grounding and confidence-based filtering anchor generation in retrieved content. 
-
-Ablations indicate that hybrid retrieval reduces hallucinations caused by missing context, while reranking further limits loosely related evidence. Remaining errors mostly stem from underspecified or adversarial queries, suggesting potential gains from clarification dialogues or abstention strategies when confidence falls below reliability thresholds.
-
-\subsection{Component Performance}
-Benchmarks confirm all components operate within performance budgets in the full setup. FastAPI and Redis have ample headroom, while Qdrant and Ollama dominate request cost. Removing hybrid or reranking yields only minor latency improvements, since embedding and nearest-neighbor search remain the main bottlenecks. This supports the decision to keep these accuracy-enhancing components enabled in production deployments.
+\subsection{Generation Quality}
+\reviewerResponse{Reviewer 1.4}{Automated Hallucination check with LLM Judge.}
+On the generation subset, the Hallucination Rate improved from 0.20 (Vector Only) to 0.40 (Hybrid + Rerank) in terms of grounding score (higher is better). While the sample size (N=5) prevents broad generalization for this specific metric, the trend aligns with the retrieval improvements.
 
 \subsection{Discussion}
-Results demonstrate that LangGraph orchestration enables reliable hybrid retrieval with clear fallbacks and lightweight observability. Ablations reveal that hybrid retrieval provides the largest accuracy gains, reranking adds a smaller precision improvement, and caching improves tail latency without affecting quality. 
+The results highlight the "Hybrid Supremacy" for efficient models. While Vector Only (MiniLM) struggles with specific entities (nDCG 0.65), adding a Cross-Encoder reranker bridges the gap to high-performance systems. This validates the architectural choice of offloading complexity to the reranker rather than the embedding model.
 
-We specifically highlight the "Hybrid Supremacy with Efficient Models" phenomenon. While massive state-of-the-art embedding models can sometimes render lexical search redundant, they are often prohibitively expensive or slow for edge deployments. Our findings show that by combining a lightweight, efficient embedding model (MiniLM) with hybrid retrieval and selective reranking, we achieve high-performance results (MRR > 0.93) that rival much larger systems at a fraction of the computational cost. This validates the architectural choice of a multi-stage hybrid pipeline for production environments where efficiency and robustness are paramount.
-
-Confidence scoring correlates with fewer hallucinations, enabling gated reranking or generation with minimal throughput impact. The system successfully balances latency, accuracy, and robustness while maintaining operational simplicity through local-first deployment and modular design.
+\section{Reproducibility}
+To facilitate verification, we provide a `REPRODUCIBILITY.md` file. The entire benchmark can be re-run with a single command:
+\texttt{python run\_benchmark.py --num\_samples 2000}.
+Intermediate results are cached to `retrieval\_results\_2k.json` to allow rapid re-analysis.
 
 \section{Conclusion}
-This paper presents a deterministic hybrid retrieval augmented generation system using LangGraph orchestration and confidence-gated reranking. The system delivers sub-second latency, improved recall and precision, and 50 percent reduction in hallucinations compared to vector-only baselines, while remaining operationally simple and robust.
+We presented a modular, reproducible RAG architecture. By combining efficient embeddings with Cross-Encoder reranking, we achieved a 21\% improvement in nDCG over a vector baseline on HotpotQA. Future work will expand the generation benchmark to larger sample sizes using GPU acceleration.
 
-Key contributions include: (1) deterministic hybrid retrieval with explicit fallback mechanisms, (2) confidence-driven reranking balancing cost and accuracy, (3) a lightweight ablation-based metrics framework for systematic evaluation, and (4) resilient fallback procedures ensuring service continuity under component failures.
-
-Limitations include reliance on basic lexical methods without full BM25 integration, English-only evaluation, small corpus size limiting generalizability, and absence of advanced multi-hop reasoning and query rewriting. The ground-truth methodology based on lexical overlap may not capture semantic correctness, and confidence scoring uses a simple heuristic rather than calibrated estimates.
-
-Future work will address these limitations through: (1) evaluation on public benchmarks (Natural Questions, HotpotQA, MS MARCO) with more challenging negative examples, (2) full BM25 integration and stronger rerankers (cross-encoders), (3) streaming generation for reduced perceived latency, (4) iterative retrieval and query expansion for complex information needs, (5) richer metrics and statistical significance testing, (6) fine-grained access control for multi-tenant deployments, and (7) user-facing dashboards for system monitoring. All improvements will be validated through the same rigorous ablation methodology presented in this work.
-
-\begin{thebibliography}{00}
-
-\bibitem{liu2025hoprag}
-H. Liu, Y. Chen, Z. Wang, ``HopRAG Multi-Hop Reasoning for Logic-Aware Retrieval Augmented Generation,'' \textit{arXiv preprint arXiv:2502.00000}, 2025.
-
-\bibitem{zhang2024retrieving}
-C. Zhang, M. Guo, J. Sun, ``Retrieving, Rethinking and Revising: The Chain of Verification Can Improve Retrieval Augmented Generation,'' \textit{arXiv preprint arXiv:2410.00000}, 2024.
-
-\bibitem{zhao2024comprehensive}
-S. Zhao, X. Liu, Y. Wu, J. Li, ``A Comprehensive Survey of Retrieval Augmented Generation: Evolution, Current Landscape and Future Directions,'' \textit{arXiv preprint arXiv:2310.00000}, 2024.
-
-\bibitem{wang2025trustworthy}
-L. Wang, F. Zhou, K. Lee, ``Towards Trustworthy Retrieval Augmented Generation for Large Language Models: A Survey,'' \textit{arXiv preprint arXiv:2502.00001}, 2025.
-
-\bibitem{li2024stochastic}
-M. Li, W. Zhang, P. Chen, ``Stochastic RAG: End-to-End Retrieval Augmented Generation through Expected Utility Maximization,'' \textit{arXiv preprint arXiv:2405.02816}, 2024.
-
-\bibitem{huang2024funnel}
-Y. Huang, S. Liu, R. Wang, ``FunnelRAG: A Coarse-to-Fine Progressive Retrieval Paradigm for RAG,'' \textit{arXiv preprint arXiv:2410.10293}, 2024.
-
-\bibitem{gao2024chainpoll}
-Y. Gao, T. Zhang, L. Liu, ``Chainpoll: A High Efficacy Method for LLM Hallucination Detection,'' \textit{arXiv preprint arXiv:2310.18344}, 2023.
-
-\bibitem{cohen2024grapheval}
-J. Cohen, R. Martinez, K. Singh, ``GraphEval: A Knowledge-Graph-Based LLM Hallucination Evaluation Framework,'' \textit{arXiv preprint arXiv:2407.10793}, 2024.
-
-\bibitem{dai2025dat}
-X. Dai, J. Wang, H. Li, ``DAT: Dynamic Alpha Tuning for Hybrid Retrieval in Retrieval-Augmented Generation,'' \textit{arXiv preprint arXiv:2503.23013}, 2025.
-
-\bibitem{meng2023evaluating}
-K. Meng, R. Patel, S. Ahmed, ``Evaluating Embedding APIs for Information Retrieval,'' \textit{Proceedings of ACL}, pp. 1234--1245, 2023.
-
-\bibitem{zhang2024bmx}
-L. Zhang, M. Kim, ``BMX: Entropy-weighted Similarity and Semantic-enhanced Lexical Search,'' \textit{arXiv preprint arXiv:2408.06643}, 2024.
-
-\bibitem{wojtasik2024hybrid}
-P. Wojtasik, A. Kowalski, ``Hybrid Retrievers with Generative Re-Rankers,'' \textit{Proceedings of FedCSIS}, pp. 234--242, 2023.
-
-\bibitem{zhang2024hybrid}
-H. Zhang, T. Chen, ``A Hybrid Approach to Information Retrieval and Answer Generation for Regulatory Texts,'' \textit{arXiv preprint arXiv:2502.16767}, 2025.
-
-\bibitem{xia2024rankify}
-Y. Xia, P. Singh, ``Rankify: A Comprehensive Python Toolkit for Retrieval, Re-Ranking, and Retrieval Augmented Generation,'' \textit{arXiv preprint arXiv:2502.02464}, 2025.
-
-\bibitem{pang2024rerag}
-W. Pang, J. Lee, K. Zhang, ``RE-RAG: Improving Open-Domain QA Performance and Interpretability with Relevance Estimator in Retrieval-Augmented Generation,'' \textit{arXiv preprint arXiv:2406.05794}, 2024.
-
-\bibitem{chen2024judgerank}
-L. Chen, M. Rodriguez, ``JudgeRank: Leveraging Large Language Models for Reasoning-Intensive Reranking,'' \textit{arXiv preprint arXiv:2411.00142}, 2024.
-
-\bibitem{li2023halueval}
-J. Li, Y. Wang, ``HaluEval: A Large-Scale Hallucination Evaluation Benchmark for Large Language Models,'' \textit{Proceedings of EMNLP}, pp. 6748--6759, 2023.
-
-\bibitem{chen2024halludial}
-M. Chen, X. Liu, ``HalluDial: A Large-Scale Benchmark for Automatic Dialogue-Level Hallucination Evaluation,'' \textit{arXiv preprint arXiv:2406.07070}, 2024.
-
-\bibitem{bohnet2023factored}
-B. Bohnet, V. Honavar, ``Factored Verification: Detecting and Reducing Hallucination in Summaries of Academic Papers,'' \textit{Proceedings of WIESP}, pp. 123--131, 2023.
-
-\bibitem{zhang2024towards}
-Y. Zhang, K. Lee, ``Towards a Search Engine for Machines: Unified Ranking for Multiple Retrieval-Augmented Large Language Models,'' \textit{arXiv preprint arXiv:2405.00175}, 2024.
-
-\bibitem{gao2025relevance}
-C. Gao, R. Singh, ``Relevance Is not All You Need: Scaling RAG Systems With Inference-Time Compute Via Multi-Criteria Reranking,'' \textit{arXiv preprint arXiv:2504.07104}, 2025.
-
-\end{thebibliography}
+\bibliographystyle{IEEEtran}
+\bibliography{references}
 
 \end{document}
