@@ -1,6 +1,6 @@
 {
-  "kicker": "PAPER · IEEE CONFERENCE FORMAT",
-  "right": "GAST'26 · MARRAKESH",
+  "kicker": "PAPER · PUBLISHED · IEEE XPLORE",
+  "right": "GAST'26 · IEEE XPLORE",
   "title": "Hybrid Retrieval Augmented Generation with Cross-Encoder Reranking: A Reproducible Study",
   "lede": "A small embedding model plus a cross-encoder reranker recovers most of what dense retrieval loses on exact-match questions: on 2,000 HotpotQA questions nDCG@3 moves from 0.65 to 0.79, on CPU only.",
   "rows": [
@@ -17,8 +17,12 @@
       "pipeline, benchmark harness, adversarial injections, cached 2k run"
     ],
     [
+      "doi",
+      "10.1109/GAST67799.2026.11523296"
+    ],
+    [
       "status",
-      "manuscript draft, IEEE conference format"
+      "published · IEEE Xplore, GAST'26, 22 April 2026"
     ]
   ],
   "claim": {
@@ -173,6 +177,10 @@
     "links": [
       [
         "paper",
+        "doi.org/10.1109/GAST67799.2026.11523296"
+      ],
+      [
+        "source",
         "conference_101719_REVISED.tex"
       ],
       [
@@ -188,5 +196,307 @@
         "docs/setup.md"
       ]
     ]
-  }
+  },
+  "paper_url": "https://doi.org/10.1109/GAST67799.2026.11523296",
+  "paper_label": "Read the paper on IEEE Xplore · DOI 10.1109/GAST67799.2026.11523296",
+  "diagrams": [
+    {
+      "title": "the retrieval stack, one query",
+      "right": "4 stages · CPU only",
+      "height": 320,
+      "nodes": [
+        {
+          "id": "q",
+          "x": 32,
+          "y": 128,
+          "w": 132,
+          "h": 76,
+          "label": "Query",
+          "sub": "HotpotQA question"
+        },
+        {
+          "id": "dense",
+          "x": 196,
+          "y": 60,
+          "w": 208,
+          "h": 80,
+          "tag": "dense",
+          "label": "FAISS retrieve",
+          "sub": "all-MiniLM-L6-v2 · 384-d · top-k × 5"
+        },
+        {
+          "id": "lex",
+          "x": 196,
+          "y": 192,
+          "w": 208,
+          "h": 80,
+          "tag": "lexical",
+          "label": "BM25 retrieve",
+          "sub": "regex tokens · top-k × 5"
+        },
+        {
+          "id": "merge",
+          "x": 420,
+          "y": 128,
+          "w": 170,
+          "h": 76,
+          "tag": "merge",
+          "label": "Weighted fusion",
+          "sub": "0.7 semantic · 0.3 lexical"
+        },
+        {
+          "id": "rerank",
+          "x": 610,
+          "y": 128,
+          "w": 170,
+          "h": 76,
+          "tag": "rerank",
+          "label": "Cross-encoder",
+          "sub": "ms-marco-MiniLM-L-6 · 15 to 3"
+        },
+        {
+          "id": "gen",
+          "x": 800,
+          "y": 128,
+          "w": 168,
+          "h": 76,
+          "tag": "generate",
+          "label": "Answer",
+          "sub": "qwen2.5:3b · temp 0"
+        }
+      ],
+      "arrows": [
+        {
+          "from": "q",
+          "to": "dense",
+          "from_side": "r",
+          "to_side": "l"
+        },
+        {
+          "from": "q",
+          "to": "lex",
+          "from_side": "r",
+          "to_side": "l"
+        },
+        {
+          "from": "dense",
+          "to": "merge",
+          "from_side": "r",
+          "to_side": "l"
+        },
+        {
+          "from": "lex",
+          "to": "merge",
+          "from_side": "r",
+          "to_side": "l"
+        },
+        {
+          "from": "merge",
+          "to": "rerank",
+          "from_side": "r",
+          "to_side": "l"
+        },
+        {
+          "from": "rerank",
+          "to": "gen",
+          "from_side": "r",
+          "to_side": "l"
+        }
+      ],
+      "notes": [
+        "Both channels retrieve five times the final k, so the reranker has room to reorder before the top 3 reach the prompt.",
+        "Reranking is optional: with enable_rerank off, the merged top-3 goes straight to generation."
+      ]
+    },
+    {
+      "title": "the benchmark, two phases",
+      "right": "2,000 questions · one cached index",
+      "height": 430,
+      "nodes": [
+        {
+          "id": "c1",
+          "x": 32,
+          "y": 44,
+          "w": 213,
+          "h": 70,
+          "label": "Vector only",
+          "sub": "dense retrieval alone"
+        },
+        {
+          "id": "c2",
+          "x": 273,
+          "y": 44,
+          "w": 213,
+          "h": 70,
+          "label": "Lexical only",
+          "sub": "BM25 alone"
+        },
+        {
+          "id": "c3",
+          "x": 514,
+          "y": 44,
+          "w": 213,
+          "h": 70,
+          "label": "Hybrid",
+          "sub": "0.7 semantic + 0.3 lexical"
+        },
+        {
+          "id": "c4",
+          "x": 755,
+          "y": 44,
+          "w": 213,
+          "h": 70,
+          "kind": "accent",
+          "label": "Hybrid + rerank",
+          "sub": "the paper's system"
+        },
+        {
+          "id": "m",
+          "x": 270,
+          "y": 176,
+          "w": 440,
+          "h": 76,
+          "tag": "phase 1",
+          "label": "Retrieval metrics",
+          "sub": "nDCG@3 · MRR@3 · mAP@3 against the gold titles, per configuration"
+        },
+        {
+          "id": "j",
+          "x": 270,
+          "y": 302,
+          "w": 440,
+          "h": 76,
+          "tag": "phase 2",
+          "label": "Hallucination judge",
+          "sub": "qwen2.5:3b scores each answer 0-1 for grounding · 5 questions only"
+        }
+      ],
+      "arrows": [
+        {
+          "from": "c1",
+          "to": "m",
+          "from_side": "b",
+          "to_side": "t"
+        },
+        {
+          "from": "c2",
+          "to": "m",
+          "from_side": "b",
+          "to_side": "t"
+        },
+        {
+          "from": "c3",
+          "to": "m",
+          "from_side": "b",
+          "to_side": "t"
+        },
+        {
+          "from": "c4",
+          "to": "m",
+          "from_side": "b",
+          "to_side": "t"
+        },
+        {
+          "from": "m",
+          "to": "j",
+          "from_side": "b",
+          "to_side": "t"
+        }
+      ],
+      "notes": [
+        "One question set, one index, four retrieval paths: only the retrieval configuration changes between runs.",
+        "Phase 1 is the reported result. Phase 2 ran on five questions, which the limits band says plainly rather than dressing it up."
+      ]
+    },
+    {
+      "title": "the graph, as it runs",
+      "right": "LangGraph state machine",
+      "height": 330,
+      "nodes": [
+        {
+          "id": "ret",
+          "x": 32,
+          "y": 120,
+          "w": 176,
+          "h": 80,
+          "tag": "node",
+          "label": "retrieve",
+          "sub": "vector, lexical or hybrid, in parallel"
+        },
+        {
+          "id": "mrg",
+          "x": 240,
+          "y": 120,
+          "w": 176,
+          "h": 80,
+          "tag": "node",
+          "label": "merge",
+          "sub": "normalise, weight, keep top k × 5"
+        },
+        {
+          "id": "dec",
+          "x": 448,
+          "y": 120,
+          "w": 176,
+          "h": 80,
+          "tag": "branch",
+          "label": "rerank?",
+          "sub": "reads the enable_rerank flag"
+        },
+        {
+          "id": "rr",
+          "x": 656,
+          "y": 44,
+          "w": 280,
+          "h": 80,
+          "tag": "node",
+          "label": "rerank",
+          "sub": "cross-encoder scores 15 candidates, returns 3"
+        },
+        {
+          "id": "gen",
+          "x": 656,
+          "y": 196,
+          "w": 280,
+          "h": 80,
+          "tag": "node",
+          "label": "generate",
+          "sub": "top-3 context, temperature 0, skippable for phase 1"
+        }
+      ],
+      "arrows": [
+        {
+          "from": "ret",
+          "to": "mrg",
+          "from_side": "r",
+          "to_side": "l"
+        },
+        {
+          "from": "mrg",
+          "to": "dec",
+          "from_side": "r",
+          "to_side": "l"
+        },
+        {
+          "from": "dec",
+          "to": "rr",
+          "from_side": "r",
+          "to_side": "l",
+          "label": "on"
+        },
+        {
+          "from": "dec",
+          "to": "gen",
+          "from_side": "r",
+          "to_side": "l",
+          "label": "off",
+          "style": "dashed"
+        }
+      ],
+      "notes": [
+        "State carries the query, the per-channel candidate lists, the fused scores and the final context, so a run is reproducible from its inputs.",
+        "Phase 1 benchmarks call the graph with generation switched off; the same graph then serves the judge in phase 2."
+      ]
+    }
+  ]
 }
