@@ -1,0 +1,192 @@
+{
+  "kicker": "PAPER · IEEE CONFERENCE FORMAT",
+  "right": "GAST'26 · MARRAKESH",
+  "title": "Hybrid Retrieval Augmented Generation with Cross-Encoder Reranking: A Reproducible Study",
+  "lede": "A small embedding model plus a cross-encoder reranker recovers most of what dense retrieval loses on exact-match questions: on 2,000 HotpotQA questions nDCG@3 moves from 0.65 to 0.79, on CPU only.",
+  "rows": [
+    [
+      "authors",
+      "Yasser Dalali · Amine Zeguendry · Anass Aaroui"
+    ],
+    [
+      "affiliation",
+      "LAMIGEP, EMSI Marrakech · Cadi Ayyad University"
+    ],
+    [
+      "artifact",
+      "pipeline, benchmark harness, adversarial injections, cached 2k run"
+    ],
+    [
+      "status",
+      "manuscript draft, IEEE conference format"
+    ]
+  ],
+  "claim": {
+    "question": "Does hybrid retrieval with a cross-encoder reranker beat a dense-only baseline at small model scale?",
+    "cells": [
+      [
+        "baseline",
+        "Dense only: FAISS over all-MiniLM-L6-v2, 384 dimensions, top-k."
+      ],
+      [
+        "treatment",
+        "Dense and BM25 merged 0.7 / 0.3, then a cross-encoder reranks the top 15 down to a top-3 context."
+      ],
+      [
+        "metric",
+        "nDCG@3, MRR@3 and mAP@3 on 2,000 HotpotQA distractor questions, with 5 keyword-trap documents injected."
+      ]
+    ],
+    "note": "The paper's hypothesis, stated in the introduction: architectural hybridization outperforms raw model scale for this task."
+  },
+  "method": {
+    "title": "the pipeline, four stages",
+    "stages": [
+      [
+        "1",
+        "Retrieve",
+        "FAISS dense index and a BM25 lexical index, both built over the same corpus"
+      ],
+      [
+        "2",
+        "Merge",
+        "scores normalised and summed at 0.7 semantic, 0.3 lexical"
+      ],
+      [
+        "3",
+        "Rerank",
+        "cross-encoder scores query and document together, top 15 to top 3"
+      ],
+      [
+        "4",
+        "Generate",
+        "answer grounded in the top-3 context only"
+      ]
+    ],
+    "decisive": 2,
+    "cells": [
+      [
+        "data",
+        "HotpotQA distractor validation, first 2,000 questions, 19,409 documents after injection"
+      ],
+      [
+        "models",
+        "all-MiniLM-L6-v2 embeddings · ms-marco-MiniLM-L-6 cross-encoder"
+      ],
+      [
+        "budget",
+        "CPU only at every stage, no GPU in the reported run"
+      ],
+      [
+        "judge",
+        "qwen2.5:3b via Ollama checks each generated answer against its retrieved context"
+      ]
+    ],
+    "note": "Orchestrated as a LangGraph state machine (retrieve, merge, rerank, generate) so each stage is addressable and a run is deterministic."
+  },
+  "result": {
+    "title": "retrieval, three configurations",
+    "metric": "nDCG@3 · higher is better",
+    "axis_max": "1.0",
+    "scale_max": 1.0,
+    "bars": [
+      {
+        "label": "Dense only",
+        "sub": "FAISS · all-MiniLM-L6-v2",
+        "value": 0.6518,
+        "display": "0.6518"
+      },
+      {
+        "label": "Hybrid",
+        "sub": "+ BM25, 0.7 / 0.3",
+        "value": 0.6879,
+        "display": "0.6879"
+      },
+      {
+        "label": "Hybrid + rerank",
+        "sub": "+ cross-encoder over the top 15",
+        "value": 0.7903,
+        "display": "0.7903"
+      }
+    ],
+    "highlight": 2,
+    "delta": "+0.1385 nDCG",
+    "delta_sub": "21% relative · paired t-test t = −24.29, p = 4.2 × 10⁻¹¹⁵ · N = 2,000",
+    "matrix": {
+      "cols": [
+        "NDCG@3",
+        "MRR@3",
+        "MAP@3"
+      ],
+      "rows": [
+        [
+          "Dense only",
+          "0.6518",
+          "0.8400",
+          "0.5769"
+        ],
+        [
+          "Hybrid",
+          "0.6879",
+          "0.8584",
+          "0.6167"
+        ],
+        [
+          "Hybrid + rerank",
+          "0.7903",
+          "0.9449",
+          "0.7304"
+        ]
+      ]
+    },
+    "note": "Identical question set for all three configurations, cached to retrieval_results_2k.json; 95% confidence intervals are in benchmark_report.md."
+  },
+  "limits": {
+    "title": "what this does not show",
+    "items": [
+      [
+        "Generation quality rests on five questions",
+        "The grounding check ran on 5 queries, not 2,000. CPU inference time set that number, not the design, and the paper says so."
+      ],
+      [
+        "The grounding number moves the wrong way",
+        "On those 5 queries the judge scored 0.20 for dense-only and 0.40 for hybrid. The repo column is named hallucination rate while the paper reads it as a grounding score, so the two readings point in opposite directions. At N = 5 neither is a result."
+      ],
+      [
+        "One dataset, one domain",
+        "HotpotQA distractor only. The adversarial stress test is 5 synthetic documents with trap keywords, which exercises BM25's strength rather than robustness in general."
+      ],
+      [
+        "The baseline is a small model",
+        "Dense-only means all-MiniLM-L6-v2. A larger embedding model would close part of the gap, so the claim is about architecture at this model size, not about dense retrieval being worse."
+      ],
+      [
+        "Reranking costs latency",
+        "The cross-encoder scores 15 candidates per query. Latency is not measured anywhere in this repo."
+      ]
+    ],
+    "status": "Measured: retrieval metrics over 2,000 questions and a significance test. Not measured: generation quality at scale, latency, GPU runs, any second dataset."
+  },
+  "footer": {
+    "status": "reproducible from the cached run",
+    "note": "GAST'26 · one benchmark, one command",
+    "links": [
+      [
+        "paper",
+        "conference_101719_REVISED.tex"
+      ],
+      [
+        "code",
+        "src/"
+      ],
+      [
+        "report",
+        "benchmark_report.md"
+      ],
+      [
+        "setup",
+        "docs/setup.md"
+      ]
+    ]
+  }
+}
